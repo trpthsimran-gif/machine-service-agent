@@ -1,0 +1,5 @@
+# Only needed to train the model again. The app itself does not need PyTorch.
+-r requirements.txt
+torch==2.16.0
+onnx==1.24.0
+onnxscript==0.7.2

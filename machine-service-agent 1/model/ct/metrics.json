@@ -1,0 +1,29 @@
+{
+  "data": "SIMULATED CT scanner, not real data",
+  "test_machines": 200,
+  "test_windows": 7187,
+  "alarm_limit": 0.6111,
+  "model": {
+    "precision": 0.783,
+    "recall": 0.9,
+    "f1": 0.837,
+    "failing_machines": 117,
+    "caught": 117,
+    "healthy_machines": 83,
+    "false_alarms": 4,
+    "too_early": 3,
+    "median_warning_hours": 44,
+    "right_part": 1.0
+  },
+  "simple_rule": {
+    "precision": 0.754,
+    "recall": 0.59,
+    "f1": 0.662,
+    "failing_machines": 117,
+    "caught": 102,
+    "healthy_machines": 83,
+    "false_alarms": 5,
+    "too_early": 9,
+    "median_warning_hours": 22
+  }
+}

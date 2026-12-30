@@ -1,0 +1,21 @@
+# Runs the app together with a real PostgreSQL database:  docker compose up --build
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_PASSWORD: local-only-password   # only for your own computer
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 3s
+      retries: 20
+  app:
+    build: .
+    ports: ["127.0.0.1:8080:8080"]
+    environment:
+      DATABASE_URL: postgresql://postgres:local-only-password@db:5432/postgres
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      SERVICENOW_URL: ${SERVICENOW_URL:-}
+      SERVICENOW_USER: ${SERVICENOW_USER:-}
+      SERVICENOW_PASSWORD: ${SERVICENOW_PASSWORD:-}
+    depends_on:
+      db: {condition: service_healthy}

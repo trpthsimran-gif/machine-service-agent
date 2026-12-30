@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,"><title>Machine Service Agent</title>
+<style>
+:root{--ink:#1b2530;--soft:#55616e;--line:#d8dee4;--bg:#f3f6f7;--card:#fff;--main:#0f5e63;--series:#2a78d6;--bad:#b3261e;--badbg:#fdeceb;--warn:#7a4d00;--warnbg:#fff3d6;--ok:#1d6b3a;--okbg:#e5f4ea}
+*{box-sizing:border-box} body{margin:0;font:16px/1.5 system-ui,sans-serif;color:var(--ink);background:var(--bg)}
+header{background:var(--main);color:#fff;padding:14px 24px} h1{font-size:20px;margin:0} header p{margin:2px 0 0;font-size:14px}
+main{max-width:1280px;margin:auto;padding:20px 24px;display:grid;grid-template-columns:250px minmax(0,1fr);gap:20px}
+@media(max-width:800px){main{grid-template-columns:minmax(0,1fr);padding:14px}}
+section{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:16px;margin-bottom:16px}
+h2{font-size:17px;margin:0 0 10px} h3{font-size:15px;margin:14px 0 4px} .soft{color:var(--soft);font-size:14px} p{margin:6px 0}
+button{font:inherit;border:0;border-radius:6px;padding:8px 14px;background:var(--main);color:#fff;cursor:pointer} button:disabled{opacity:.6}
+button.plain{background:none;color:var(--ink);border:1px solid var(--line)}
+:focus-visible{outline:3px solid #7fb2e5} input,textarea{font:inherit;width:100%;padding:8px;border:1px solid #9aa5b0;border-radius:6px;margin:2px 0 8px}
+.machine{display:flex;justify-content:space-between;align-items:center;width:100%;margin-bottom:8px} .machine.on{border-color:var(--main);box-shadow:inset 3px 0 var(--main)}
+.tag{font-size:13px;font-weight:600;border-radius:4px;padding:1px 7px;white-space:nowrap}
+.ALARM,.REJECTED{color:var(--bad);background:var(--badbg)} .WATCH,.PENDING{color:var(--warn);background:var(--warnbg)} .OK,.APPROVED{color:var(--ok);background:var(--okbg)}
+#samples{padding-left:18px;overflow-wrap:anywhere} .charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:16px} .chart{position:relative} svg{width:100%;height:110px;display:block}
+.tip{position:absolute;top:22px;right:0;background:var(--ink);color:#fff;font-size:13px;padding:2px 8px;border-radius:4px;pointer-events:none}
+.ticket{border-top:1px solid var(--line);padding:12px 0} .row{display:flex;gap:10px;justify-content:space-between;flex-wrap:wrap}
+.nums{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px} .nums b{display:block;font-size:22px}
+table{border-collapse:collapse;width:100%;font-size:14px} td,th{text-align:left;padding:4px 8px;border-bottom:1px solid var(--line)} .scroll{max-height:260px;overflow:auto}
+</style></head><body>
+<header><h1>Machine Service Agent</h1><p>Demo with simulated medical and automotive machines and made-up manuals. Do not use on real machines.</p></header>
+<main><aside><section><h2>Machines</h2><div id="tabs" class="row" role="group" aria-label="Industry"></div><p id="kind" class="soft"></p><div id="list"></div></section>
+<section><h2>Check your own files</h2><p class="soft" id="who"></p>
+<label for="fr">Sensor file (.csv, .xlsx)</label><input id="fr" type="file" accept=".csv,.xlsx"><button id="br">Upload sensor file</button>
+<h3><label for="fm">Service manual (.pdf)</label></h3><input id="fm" type="file" accept=".pdf"><button id="bm" class="plain">Upload manual</button>
+<p id="up" role="status"></p><p id="mine" class="soft"></p><details><summary>Sample files</summary><ul id="samples"></ul></details>
+<p class="soft">Upload only made-up files. Everyone who can open this page can see them.</p></section></aside>
+<div><section id="view"></section><section><h2>Repair tickets</h2><div id="tickets"></div></section><section id="stats"></section></div></main>
+<script>
+const $=i=>document.getElementById(i), WORD={OK:"✓ OK",WATCH:"● Watch",ALARM:"▲ Alarm",PENDING:"● Waiting",APPROVED:"✓ Approved",REJECTED:"✕ Rejected"};
+let types,type,fleet,sensors,current;
+function el(tag,text,cls,parent){const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;if(parent)parent.append(e);return e}
+async function call(url,body){const r=await fetch(url,body===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(typeof d.detail==="string"?d.detail:"Error "+r.status);return d}
+function chart(box,sensor,values){
+  const W=300,H=110,c=el("div",null,"chart",box),lo=Math.min(...values),hi=Math.max(...values),x=i=>i/(values.length-1)*W,y=v=>H-8-(v-lo)/(hi-lo||1)*(H-16);
+  el("div",sensor.name+" ("+sensor.unit+")","soft",c);
+  const S="http://www.w3.org/2000/svg",s=document.createElementNS(S,"svg");s.setAttribute("viewBox",`0 0 ${W} ${H}`);s.setAttribute("preserveAspectRatio","none");s.setAttribute("role","img");s.setAttribute("aria-label",`${sensor.name}, last ${values.length} hours, from ${lo} to ${hi}`);
+  const line=(a,st)=>{const l=document.createElementNS(S,a.d?"path":"line");for(const k in a)l.setAttribute(k,a[k]);l.setAttribute("stroke",st);l.setAttribute("fill","none");l.setAttribute("vector-effect","non-scaling-stroke");s.append(l);return l};
+  line({x1:0,x2:W,y1:H-1,y2:H-1},"#d8dee4");line({d:values.map((v,i)=>(i?"L":"M")+x(i)+" "+y(v)).join(""),"stroke-width":2},"#2a78d6");
+  const cross=line({x1:-9,x2:-9,y1:0,y2:H},"#55616e");c.append(s);
+  const r=el("div",null,"row soft",c);el("span",values.length+" h ago",null,r);el("span",lo+" to "+hi,null,r);el("span","now",null,r);
+  const tip=el("div",null,"tip",c);tip.hidden=true;
+  s.onpointermove=e=>{const b=s.getBoundingClientRect(),i=Math.max(0,Math.min(values.length-1,Math.round((e.clientX-b.left)/b.width*(values.length-1))));cross.setAttribute("x1",x(i));cross.setAttribute("x2",x(i));tip.hidden=false;tip.textContent=values[i]+" "+sensor.unit+", "+(values.length-1-i)+" h ago"};
+  s.onpointerleave=()=>{tip.hidden=true;cross.setAttribute("x1",-9);cross.setAttribute("x2",-9)};
+}
+function pick(t){type=t;fleet=t.machines;sensors=t.sensors;current=(fleet.find(m=>m.status==="ALARM")||fleet[0]).id;$("kind").textContent=t.name;$("tabs").replaceChildren();for(const x of types){const b=el("button",x.industry,x===t?"":"plain",$("tabs"));b.style.flex=1;b.setAttribute("aria-pressed",x===t);b.onclick=()=>pick(x)}list();view();files()}
+function list(){$("list").replaceChildren();for(const m of fleet){const b=el("button",null,"plain machine"+(m.id===current?" on":""),$("list"));el("span",m.id,null,b);el("span",WORD[m.status],"tag "+m.status,b);b.onclick=()=>{current=m.id;list();view()}}}
+function view(){
+  const m=fleet.find(f=>f.id===current),v=$("view");v.replaceChildren();
+  const top=el("div",null,"row",v);el("h2",m.id,null,top);const go=el("button","Check with agent",null,top);
+  if(m.upload){const u=el("p","Your file: "+m.upload.filename+" ","soft",v);el("button","Remove file","plain",u).onclick=()=>remove(m.upload.id)}
+  const msg=el("p",m.status==="OK"?"No failure expected in the next 48 hours.":m.status==="WATCH"?"The signs are not clear yet.":"The model expects a failure within 48 hours.",null,v);msg.setAttribute("role","status");
+  el("p","Failure risk from the model: "+(m.risk>.99?"over 99":Math.round(m.risk*100))+"%","soft",v);
+  const box=el("div",null,"charts",v);sensors.forEach((s,i)=>chart(box,s,m.readings.map(r=>r[i])));
+  const d=el("details",null,null,v);el("summary","Show the last 24 hours as a table",null,d);const w=el("div",null,"scroll",d),t=el("table",null,null,w),h=el("tr",null,null,t);["Hours ago",...sensors.map(s=>s.name)].forEach(x=>el("th",x,null,h));
+  m.readings.slice(-24).forEach((r,i)=>{const q=el("tr",null,null,t);[23-i,...r].forEach(x=>el("td",x,null,q))});
+  go.onclick=async()=>{go.disabled=true;msg.textContent="The agent is working…";try{msg.textContent=(await call("/api/machines/"+m.id+"/check",{})).message;await Promise.all([tickets(),stats()])}catch(e){msg.textContent=e.message}go.disabled=false};
+}
+async function reload(id){const key=type.key;types=await call("/api/machines");pick(types.find(t=>t.key===key));if(id&&fleet.some(m=>m.id===id)){current=id;list();view()}}
+async function remove(id){try{const r=await fetch("/api/uploads/"+id,{method:"DELETE"});if(!r.ok)throw Error("The file could not be removed.");$("up").textContent="Removed.";await reload()}catch(e){$("up").textContent=e.message}}
+function files(){
+  $("who").textContent="For: "+type.name;const m=$("mine");m.replaceChildren();
+  if(type.manual){el("span","Manual in use: "+type.manual.filename+" ",null,m);el("button","Remove","plain",m).onclick=()=>remove(type.manual.id)}else m.textContent="Manual in use: demo manual";
+  const s=$("samples");s.replaceChildren();for(const n of type.samples){const a=el("a",n,null,el("li",null,null,s));a.href="/samples/"+n;a.download=n}
+}
+function uploader(button,input,kind){$(button).onclick=async()=>{const f=$(input).files[0],msg=$("up");if(!f){msg.textContent="Choose a file first.";return}
+  $(button).disabled=true;msg.textContent="Uploading…";try{const r=await fetch(`/api/uploads/${kind}/${type.key}?filename=${encodeURIComponent(f.name)}`,{method:"POST",body:f});const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(typeof d.detail==="string"?d.detail:"Error "+r.status);await reload(d.id);msg.textContent=d.message;$(input).value=""}catch(e){msg.textContent=e.message}$(button).disabled=false}}
+uploader("br","fr","readings");uploader("bm","fm","manual");
+async function tickets(){
+  const {tickets:rows,servicenow:sn}=await call("/api/tickets"),box=$("tickets");box.replaceChildren();if(!rows.length)el("p","No tickets yet. Open a machine with an alarm and click “Check with agent”.","soft",box);
+  for(const t of rows){const b=t.body,c=el("div",null,"ticket",box),top=el("div",null,"row",c);el("b",`#${t.id} ${t.machine}: ${b.fault}`,null,top);el("span",WORD[t.status],"tag "+t.status,top);
+    el("p",b.cause,null,c);const u=el("ul",null,null,c);b.facts.forEach(f=>el("li",f,null,u));
+    el("h3","Repair steps",null,c);const o=el("ol",null,null,c);b.steps.forEach(s=>el("li",s,null,o));
+    const d=el("details",null,null,c);el("summary","Manual pages and safety rules",null,d);[...b.pages,...b.safety].forEach(p=>{el("h3",`[${p.id}] ${p.title}`,null,d);el("p",p.text,null,d)});
+    el("p","Written by: "+b.written_by,"soft",c);
+    if(t.status!=="PENDING"){el("p",`${t.reviewer}: ${t.note||"no note"}`,"soft",c);
+      if(t.incident)el("p","✓ ServiceNow incident "+t.incident,null,c);
+      else if(t.status==="APPROVED"&&sn){el("p","Not in ServiceNow yet. "+(t.send_error||""),"soft",c);const x=el("button","Send to ServiceNow","plain",c);x.onclick=async()=>{x.disabled=true;try{await call(`/api/tickets/${t.id}/send`,{})}catch(e){x.textContent=e.message}await tickets()}}
+      continue}
+    const n=el("label","Engineer name",null,c),name=el("input",null,null,n),k=el("label","Note",null,c),note=el("input",null,null,k),r=el("div",null,"row",c),err=el("p",null,"soft",c);r.style.justifyContent="flex-start";
+    for(const [w,s] of [["Approve","APPROVED"],["Reject","REJECTED"]]){const x=el("button",w,s==="REJECTED"?"plain":null,r);x.onclick=async()=>{if(!name.value.trim()){err.textContent="Please enter the engineer name.";return}try{await call(`/api/tickets/${t.id}/review`,{decision:s,reviewer:name.value.trim(),note:note.value});await Promise.all([tickets(),stats()])}catch(e){err.textContent=e.message}}}
+  }
+}
+async function stats(){
+  const {exams,use:u,writer}=await call("/api/stats"),s=$("stats"),pc=x=>Math.round(x*100)+"%";s.replaceChildren();el("h2","Dashboard",null,s);
+  const add=(p,items)=>{const g=el("div",null,"nums",p);for(const [n,l] of items){const d=el("div",null,null,g);el("b",n,null,d);el("span",l,"soft",d)}};
+  el("h3","Model exam on simulated machines it never saw",null,s);
+  const w=el("div",null,null,s),t=el("table",null,null,w),h=el("tr",null,null,t);w.style.overflowX="auto";["Machine","Way","Failures caught in time","False alarms on healthy machines","Too early alarms","Middle warning time"].forEach(x=>el("th",x,null,h));
+  for(const e of exams)for(const [n,m] of [["This model",e.model],["Simple limit rule",e.simple_rule]]){const r=el("tr",null,null,t);[e.name,n,`${m.caught} of ${m.failing_machines}`,`${m.false_alarms} of ${m.healthy_machines}`,m.too_early,m.median_warning_hours+" hours"].forEach(x=>el("td",x,null,r))}
+  el("h3","This app so far",null,s);const a=u.tickets.APPROVED||0,b=u.tickets.REJECTED||0;
+  add(s,[[u.checks,"checks"],[u.errors,"errors"],[a+b?pc(a/(a+b)):"–","tickets approved"],[u.ai_drafts_refused,"AI drafts refused by our checks"],[u.average_seconds+" s","average time"],[u.tokens_in+u.tokens_out,"AI tokens used"],["$"+u.cost_usd,"AI cost"]]);
+  el("p","Ticket writer: "+writer,"soft",s);
+}
+(async()=>{try{types=await call("/api/machines");pick(types[0]);await Promise.all([tickets(),stats()])}catch(e){$("view").textContent=e.message}})();
+</script></body></html>
